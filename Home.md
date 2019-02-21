@@ -1,3 +1,5 @@
+## webpack4+react全家桶框架设计
+
 ### 项目目录结构
 
 	
@@ -8,9 +10,9 @@
 		├── /src/            # 业务逻辑代码
 		│ ├── /assets/       # 项目静态资源文件
 		│ ├── /components/   # UI组件及UI相关方法
-		│ ├── /global/       # 独立状态管理
+		│ ├── /global/    	 # 独立状态管理
 		│ ├── /pages/        # 项目页面组件
-		│ ├── /styles/       # 全局样式及UI主题
+		│ ├── /styles/    	 # 全局样式及UI主题
 		│ ├── /utils/        # 工具函数
 		│ ├── App.js         # 项目入口组件
 		│ ├── index.js       # 项目入口文件,挂载组件,初始化 
@@ -47,18 +49,19 @@
 
 注意这里加载antd组件的less文件和自定义组件的less是有区别的：
 
-- 加载自定义组件less文件时，忽略node_modules文件夹（exclude: config.nodeModules），指定导入src文件夹（include: config.src）。不然会导致antd组件less被scoped处理，组件样式无法生效。
-- 加载antd组件的less文件时，忽略src目录下的文件（exclude: config.src）。不然会导致自定义组件无法做scoped处理。
-- 定制antd主题时less-loader配置javascriptEnabled:true, .babelrc插件配置["import", { "libraryName": "antd", "style": true }]。
+- 加载自定义组件less文件时，忽略node_modules文件夹`exclude: config.nodeModules`，设置来源文件夹src`include: config.src`。不然会导致antd组件less被scoped处理，组件样式无法生效。如果less文件需要导入antd的公共样式，less-loader配置项设置`javascriptEnabled: true`。
+- 加载antd组件的less文件时，忽略src目录下的文件`exclude: config.src`。不然会导致自定义组件无法做scoped处理。
+- 定制antd主题时less-loader配置javascriptEnabled:true, .babelrc插件配置`["import", { "libraryName": "antd", "style": true }]`。
+- 编译进度条 webpackbar
 
-		
 		'use strict';
-			
+		
+		const WebpackBar = require('webpackbar');
 		const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 		const config = require('../config');
 		const utils = require('./utils');
 		const prodMode = process.env.NODE_ENV === 'production';
-			
+		
 		module.exports = {
 		    entry: ['babel-polyfill', config.main],
 		    output: {
@@ -76,6 +79,7 @@
 		            utils: utils.resolve('src/utils')
 		        }
 		    },
+		    plugins: [new WebpackBar()],
 		    module: {
 		        rules: [
 		            {
@@ -102,7 +106,10 @@
 		                        }
 		                    },
 		                    {
-		                        loader: 'less-loader'
+		                        loader: 'less-loader',
+		                        options: {
+		                            javascriptEnabled: true
+		                        }
 		                    }
 		                ]
 		            },
@@ -139,18 +146,27 @@
 - 启用热替换 HotModuleReplacementPlugin & NamedModulesPlugin
 - 编译出错时跳过输出阶段 NoEmitOnErrorsPlugin
 - 引用生成后静态资源 HtmlWebpackPlugin
+- webpack编译友好报错 friendly-errors-webpack-plugin
+
 
 		'use strict';
 		
 		const webpack = require('webpack');
 		const merge = require('webpack-merge');
+		const colors = require('colors');
 		const HtmlWebpackPlugin = require('html-webpack-plugin');
+		const FriendlyErrorsPlugin = require('friendly-errors-webpack-plugin');
+		const portfinder = require('portfinder');
+		const address = require('address');
 		const baseWebpackConfig = require('./webpack.base.conf');
 		const config = require('../config');
+		const utils = require('./utils');
+		const packageConfig = require('../package.json');
 		
-		module.exports = merge(baseWebpackConfig, {
+		const startWebpackConfig = merge(baseWebpackConfig, {
 		    mode: 'development',
 		    devServer: config.devServer,
+		    devtool: config.start.devtool,
 		    plugins: [
 		        new webpack.DefinePlugin({
 		            'process.env': config.env.start
@@ -165,6 +181,37 @@
 		        })
 		    ]
 		});
+		
+		module.exports = new Promise((resolve, reject) => {
+		    portfinder.basePort = process.env.PORT || config.devServer.port;
+		    portfinder.getPort((err, port) => {
+		        if (err) {
+		            reject(err);
+		        } else {
+		            // publish the new Port, necessary for e2e tests
+		            process.env.PORT = port;
+		            // add port to devServer config
+		            startWebpackConfig.devServer.port = port;
+		
+		            // Add FriendlyErrorsPlugin
+		            startWebpackConfig.plugins.push(
+		                new FriendlyErrorsPlugin({
+		                    compilationSuccessInfo: {
+		                        messages: [
+		                            `You can now view ${colors.bold(packageConfig.name)} in the browser.`,
+		                            `${colors.bold('Local:')}            http://${address.ip('lo')}:${colors.bold(port)}`,
+		                            `${colors.bold('On Your Network:')}  http://${address.ip()}:${colors.bold(port)}/`
+		                        ]
+		                    },
+		                    onErrors: config.start.notifyOnErrors ? utils.createNotifierCallback() : undefined
+		                })
+		            );
+		
+		            resolve(startWebpackConfig);
+		        }
+		    });
+	});
+
 
 
 #### webpack开发环境配置 webpack.prod.conf.js：
@@ -286,11 +333,11 @@
 用户界面展示公式：UI = render(state) 模板(view)&数据(state)构建用户界面  
 按功能组织文件和目录：
 
-		├── /pages/					# 项目页面组件
+		├── /pages/						# 项目页面组件
 		│ ├── /Home/					# 首页
 		│ │ ├── /view/					# 页面视图组件
 		│ │ ├── /actions.js				# 页面action
-		│ │ ├── /actionTypes.js			        # 页面action type
+		│ │ ├── /actionTypes.js			# 页面action type
 		│ │ ├── /index.js				# 页面主导出口
 		│ │ ├── /reducer.js				# 页面reducer
 		│ │ └── /service.js				# 页面依赖的接口
