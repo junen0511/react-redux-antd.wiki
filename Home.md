@@ -1,1 +1,299 @@
-Welcome to the react-redux-antd wiki!
+### 项目目录结构
+
+	
+		├── /config/         # 配置相关：devServer配置，env多环境的配置，项目文件夹绝对路径，antd定制主题
+		├── /dist/           # 输出目录
+		├── /public/         # html模板icon文件
+		├── /scripts/        # 构建配置
+		├── /src/            # 业务逻辑代码
+		│ ├── /assets/       # 项目静态资源文件
+		│ ├── /components/   # UI组件及UI相关方法
+		│ ├── /global/       # 独立状态管理
+		│ ├── /pages/        # 项目页面组件
+		│ ├── /styles/       # 全局样式及UI主题
+		│ ├── /utils/        # 工具函数
+		│ ├── App.js         # 项目入口组件
+		│ ├── index.js       # 项目入口文件,挂载组件,初始化 
+		│ ├── reducers.js    # 合并combine reducers
+		│ ├── router.js      # 路由表及页面组件loader
+		│ └── store.js       # compose middlewares & create store
+		├── .babelrc         # babel-loader配置
+		├── .eslintrc        # Eslint配置
+		├── .prettierrc      # Prettierrc格式化配置
+		└── package.json     # 项目信息 
+	
+### webpack配置
+
+这里是通过babel-loader来运行编译react组件的（这里用的babel7）
+
+#### .babelrc文件配置:
+
+		{
+		    "presets": ["@babel/preset-env", "@babel/preset-react"],
+		    "plugins": [
+		        "@babel/plugin-syntax-dynamic-import",
+		        "@babel/plugin-proposal-class-properties",
+		        ["import", { "libraryName": "antd", "style": true }]
+		    ]
+		}
+
+- preset-env JavaScript语法兼容转码规则
+- preset-react react转码规则
+- plugin-syntax-dynamic-import 动态导入组件
+- plugin-proposal-class-properties 转换静态类属性 
+- ["import", { "libraryName": "antd", "style": true }] antd组件按需加载配置
+
+#### webpack基本配置 webpack.base.conf.js：
+
+注意这里加载antd组件的less文件和自定义组件的less是有区别的：
+
+- 加载自定义组件less文件时，忽略node_modules文件夹（exclude: config.nodeModules），指定导入src文件夹（include: config.src）。不然会导致antd组件less被scoped处理，组件样式无法生效。
+- 加载antd组件的less文件时，忽略src目录下的文件（exclude: config.src）。不然会导致自定义组件无法做scoped处理。
+- 定制antd主题时less-loader配置javascriptEnabled:true, .babelrc插件配置["import", { "libraryName": "antd", "style": true }]。
+
+		
+		'use strict';
+			
+		const MiniCssExtractPlugin = require('mini-css-extract-plugin');
+		const config = require('../config');
+		const utils = require('./utils');
+		const prodMode = process.env.NODE_ENV === 'production';
+			
+		module.exports = {
+		    entry: ['babel-polyfill', config.main],
+		    output: {
+		        path: config.prod.assetsRoot,
+		        filename: '[name].js',
+		        publicPath: prodMode ? config.prod.assetsPublicPath : config.start.assetsPublicPath
+		    },
+		    resolve: {
+		        extensions: ['.js', '.jsx', '.json'],
+		        alias: {
+		            '@src': utils.resolve('src'),
+		            assets: utils.resolve('src/assets'),
+		            components: utils.resolve('src/components'),
+		            styles: utils.resolve('src/styles'),
+		            utils: utils.resolve('src/utils')
+		        }
+		    },
+		    module: {
+		        rules: [
+		            {
+		                test: /\.(js|jsx)$/,
+		                exclude: config.nodeModules,
+		                loader: 'babel-loader',
+		                include: config.src
+		            },
+		            // Modular loader components styles
+		            {
+		                test: /\.(css|less)$/,
+		                exclude: config.nodeModules,
+		                include: config.src,
+		                use: [
+		                    {
+		                        loader: prodMode ? MiniCssExtractPlugin.loader : 'style-loader'
+		                    },
+		                    {
+		                        loader: 'css-loader',
+		                        options: {
+		                            sourceMap: true,
+		                            modules: true,
+		                            localIdentName: '[local]___[hash:base64:5]'
+		                        }
+		                    },
+		                    {
+		                        loader: 'less-loader'
+		                    }
+		                ]
+		            },
+		            // Customize antd themes
+		            {
+		                test: /\.(css|less)$/,
+		                exclude: config.src,
+		                use: [
+		                    {
+		                        loader: prodMode ? MiniCssExtractPlugin.loader : 'style-loader'
+		                    },
+		                    {
+		                        loader: 'css-loader'
+		                    },
+		                    {
+		                        loader: 'less-loader',
+		                        options: {
+		                            modifyVars: config.theme,
+		                            javascriptEnabled: true,
+		                            sourceMap: true
+		                        }
+		                    }
+		                ]
+		            }
+		        ]
+		    }
+		};
+
+
+#### webpack开发环境配置 webpack.start.conf.js：
+
+- 配置devServer
+- 设置开发环境的环境变量
+- 启用热替换 HotModuleReplacementPlugin & NamedModulesPlugin
+- 编译出错时跳过输出阶段 NoEmitOnErrorsPlugin
+- 引用生成后静态资源 HtmlWebpackPlugin
+
+		'use strict';
+		
+		const webpack = require('webpack');
+		const merge = require('webpack-merge');
+		const HtmlWebpackPlugin = require('html-webpack-plugin');
+		const baseWebpackConfig = require('./webpack.base.conf');
+		const config = require('../config');
+		
+		module.exports = merge(baseWebpackConfig, {
+		    mode: 'development',
+		    devServer: config.devServer,
+		    plugins: [
+		        new webpack.DefinePlugin({
+		            'process.env': config.env.start
+		        }),
+		        new webpack.HotModuleReplacementPlugin(),
+		        new webpack.NamedModulesPlugin(), // HMR shows correct file names in console on update.
+		        new webpack.NoEmitOnErrorsPlugin(),
+		        // https://github.com/ampedandwired/html-webpack-plugin
+		        new HtmlWebpackPlugin({
+		            inject: true,
+		            template: config.template
+		        })
+		    ]
+		});
+
+
+#### webpack开发环境配置 webpack.prod.conf.js：
+
+- 设置生产环境的环境变量
+- 提取并优化压缩css文件 MiniCssExtractPlugin & OptimizeCSSPlugin
+- 分割并压缩JavaScript代码 optimization:splitChunks & optimization:minimizer
+- 引用生成后静态资源 HtmlWebpackPlugin
+
+
+		'use strict';
+		const webpack = require('webpack');
+		const merge = require('webpack-merge');
+		const HtmlWebpackPlugin = require('html-webpack-plugin');
+		const MiniCssExtractPlugin = require('mini-css-extract-plugin');
+		const OptimizeCSSPlugin = require('optimize-css-assets-webpack-plugin');
+		const UglifyJsPlugin = require('uglifyjs-webpack-plugin');
+		const baseWebpackConfig = require('./webpack.base.conf');
+		const utils = require('./utils');
+		const config = require('../config');
+		
+		const webpackConfig = merge(baseWebpackConfig, {
+		    mode: 'production',
+		    bail: true,
+		    devtool: config.prod.productionSourceMap ? config.prod.devtool : false,
+		    output: {
+		        path: config.prod.assetsRoot,
+		        filename: utils.assetsPath('js/[name].[chunkhash].js'),
+		        chunkFilename: utils.assetsPath('js/[name].[chunkhash].js')
+		    },
+		    plugins: [
+		        new webpack.DefinePlugin({
+		            'process.env': config.env[process.env.ENV_CONFIG]
+		        }),
+		        // extract css into its own file
+		        new MiniCssExtractPlugin({
+		            filename: utils.assetsPath('css/[name].[contenthash].css'),
+		            allChunk: false
+		        }),
+		        // Compress extracted CSS.
+		        // duplicated CSS from different components can be deduped.
+		        new OptimizeCSSPlugin({
+		            cssProcessorOptions: config.prod.productionSourceMap
+		                ? { safe: true, map: { inline: false } }
+		                : { safe: true }
+		        }),
+		        // generate dist index.html with correct asset hash for caching.
+		        // you can customize output by editing /index.html
+		        // see https://github.com/ampedandwired/html-webpack-plugin
+		        new HtmlWebpackPlugin({
+		            inject: true,
+		            favicon: config.favicon,
+		            template: config.template,
+		            minify: {
+		                removeComments: true,
+		                collapseWhitespace: true,
+		                removeRedundantAttributes: true,
+		                useShortDoctype: true,
+		                removeEmptyAttributes: true,
+		                removeStyleLinkTypeAttributes: true,
+		                keepClosingSlash: true,
+		                minifyJS: true,
+		                minifyCSS: true,
+		                minifyURLs: true
+		            },
+		            // necessary to consistently work with multiple chunks via CommonsChunkPlugin
+		            chunksSortMode: 'dependency'
+		        }),
+		        // keep module.id stable when vendor modules does not change
+		        new webpack.HashedModuleIdsPlugin(),
+		        // enable scope hoisting
+		        new webpack.optimize.ModuleConcatenationPlugin()
+		    ],
+		    optimization: {
+		        splitChunks: {
+		            cacheGroups: {
+		                vendors: {
+		                    chunks: 'all',
+		                    name: 'vendors',
+		                    priority: 100,
+		                    test: /(react|react-dom|react-dom-router|babel-polyfill|redux)/
+		                },
+		                'async-commons': {
+		                    chunks: 'async',
+		                    name: 'async-commons',
+		                    minChunks: 2,
+		                    priority: 90
+		                },
+		                commons: {
+		                    chunks: 'all',
+		                    name: 'commons',
+		                    minChunks: 2,
+		                    priority: 80
+		                }
+		            }
+		        },
+		        minimizer: [
+		            new UglifyJsPlugin({
+		                uglifyOptions: {
+		                    compress: {
+		                        warnings: false
+		                    }
+		                },
+		                sourceMap: config.prod.productionSourceMap,
+		                parallel: true
+		            })
+		        ]
+		    }
+		});
+		
+		module.exports = webpackConfig;
+
+### 业务组件的设计
+在满足业务需求的同时，还要让自己的代码简洁、可读性高、易于维护，这样才能写出高质量的软件。 
+
+- 高内聚力：把逻辑紧密相关的内容放到一个组件
+- 低耦合性：跨组件之间依赖关系要弱化
+ 
+用户界面展示公式：UI = render(state) 模板(view)&数据(state)构建用户界面  
+按功能组织文件和目录：
+
+		├── /pages/					# 项目页面组件
+		│ ├── /Home/					# 首页
+		│ │ ├── /view/					# 页面视图组件
+		│ │ ├── /actions.js				# 页面action
+		│ │ ├── /actionTypes.js			        # 页面action type
+		│ │ ├── /index.js				# 页面主导出口
+		│ │ ├── /reducer.js				# 页面reducer
+		│ │ └── /service.js				# 页面依赖的接口
+
+我们的理想：  
+“在最理想的情况下，我们应该通过增加代码就能增加系统的功能，而不是通过对现有代码的修改来增加功能。”
