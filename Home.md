@@ -1,4 +1,4 @@
-## webpack4+react框架说明
+## webpack4+react脚手架说明
 
 ### 项目目录结构
 
