@@ -356,7 +356,7 @@
 		│ ├── /Home/					# 首页
 		│ │ ├── /view/					# 页面视图组件
 		│ │ ├── /actions.js				# 页面action
-		│ │ ├── /actionTypes.js			# 页面action type
+		│ │ ├── /actionTypes.js			        # 页面action type
 		│ │ ├── /index.js				# 页面主导出口
 		│ │ ├── /reducer.js				# 页面reducer
 		│ │ └── /service.js				# 页面依赖的接口
